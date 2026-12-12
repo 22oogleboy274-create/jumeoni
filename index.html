@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="주머니">
+<meta name="theme-color" content="#000000">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<title>주머니</title>
+<style>
+/* 흰색 · 검정 둘만(2026-12-13 사용자). 흐림은 흰색의 투명도로만 */
+:root{
+  --bg:#000; --fg:#fff;
+  --f2:rgba(255,255,255,.62); --f3:rgba(255,255,255,.36); --f4:rgba(255,255,255,.16);
+  --ez:cubic-bezier(.32,.72,0,1);
+  --st:env(safe-area-inset-top,0px); --sb:env(safe-area-inset-bottom,0px);
+  color-scheme:dark;
+}
+*{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent}
+html,body{height:100%; background:var(--bg); color:var(--fg); overflow:hidden; overscroll-behavior:none}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Apple SD Gothic Neo','IBM Plex Sans KR','Noto Sans KR','Malgun Gothic',sans-serif;
+  font-size:15px; line-height:1.5; -webkit-font-smoothing:antialiased;
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+}
+body.loading{visibility:hidden}
+.num{font-variant-numeric:tabular-nums}
+button{font:inherit; color:inherit; background:none; border:0; cursor:default}
+button:focus{outline:none}   /* 폰: 누른 뒤 남는 테두리 없음 */
+.vh{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+
+/* 위: 지금 화면 이름 하나. 톡 하면 고르기 */
+/* 평소엔 비어 있다 — 위 띠는 보이지 않는 단추(2026-12-13 사용자: "평소에도 없길 바란거임 톡 하면 생겨나고") */
+#title{position:fixed; z-index:6; left:0; right:0; top:0; height:calc(var(--st) + 48px); padding-top:var(--st); font-size:13px; color:transparent; letter-spacing:.02em; transition:opacity .15s}
+/* 위를 톡 하면 다섯이 옆으로 나란히(2026-12-13 사용자: "위에부분을 손으로 톡! 하면 5개 보여주는걸로 옆으로") */
+#pick{position:fixed; z-index:6; left:0; right:0; top:0; height:calc(var(--st) + 48px); padding-top:var(--st); display:flex; justify-content:center; align-items:center; gap:4px; opacity:0; pointer-events:none; transition:opacity .15s}
+body.picking #pick{opacity:1; pointer-events:auto}
+body.picking #title{opacity:0; pointer-events:none}
+#pick button{padding:12px 8px; font-size:14px; color:var(--f3); white-space:nowrap}
+#pick button.cur{color:var(--fg)}
+#pick button.live:not(.cur){color:var(--f2)}
+
+/* 화면 다섯이 가로로 */
+#stage{position:fixed; inset:0; touch-action:none; overflow:hidden; transition:filter .3s var(--ez)}
+#track{display:flex; height:100%; width:500%; will-change:transform}
+#track.snap{transition:transform .34s var(--ez)}
+.page{width:20%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; padding:0 24px}
+.page > .body{display:flex; flex-direction:column; align-items:center; text-align:center; max-width:100%}
+
+.big{position:relative; font-size:min(34vw,150px); font-weight:200; line-height:1; letter-spacing:-.03em; transition:color .2s var(--ez), opacity .2s var(--ez)}
+.big.mid{font-size:min(19vw,84px); letter-spacing:-.02em}
+.unit{position:absolute; left:100%; bottom:.12em; font-size:20px; font-weight:300; color:var(--f3); margin-left:4px; letter-spacing:0}
+.sub{margin-top:14px; font-size:19px; font-weight:300; color:var(--f2)}
+.cap{margin-top:8px; font-size:13px; color:var(--f3)}
+.dim{color:var(--f3)}
+.ghost{color:var(--f4)}
+.idle{font-size:20px; font-weight:300; color:var(--f2)}
+
+/* 쌓기 여러 줄 */
+.stk{display:flex; flex-direction:column; align-items:center; gap:var(--gap,34px)}
+.sk{display:flex; flex-direction:column; align-items:center; padding:6px 30px; transition:opacity .2s var(--ez)}
+.sk .nm{font-size:13px; color:var(--f3); margin-bottom:6px}
+.sk .big{font-size:var(--fs,min(34vw,150px))}
+.sk .unit{font-size:calc(var(--fs) * .16 + 8px)}
+.sk .sub{margin-top:calc(var(--fs) * .08 + 4px); font-size:calc(var(--fs) * .1 + 9px)}
+
+/* 타이머: 고르는 분 */
+.pre{display:flex; gap:4px; margin-top:26px}
+.pre button{min-width:40px; padding:8px 6px; font-size:17px; font-weight:300; color:var(--f3)}
+.pre button.on{color:var(--fg)}
+
+/* 꾹 누르는 동안: 아래에 가는 바가 차고, 다 차면 떨리며 처음으로(글자 없음) */
+#hold{position:fixed; z-index:3; left:50%; bottom:calc(var(--sb) + 64px); width:140px; height:2px; margin-left:-70px; background:var(--f4); border-radius:1px; opacity:0; overflow:hidden; transition:opacity .15s}
+#hold i{display:block; height:100%; width:100%; background:var(--fg); transform:scaleX(0); transform-origin:left}
+body.holding #hold{opacity:1}
+body.holding #hold i{transform:scaleX(1); transition:transform var(--hold) linear}
+.holdT{opacity:.45}
+
+/* 아래 한 줄: 처음 몇 번의 알림 · 되돌리기 */
+#foot{position:fixed; z-index:3; left:0; right:0; bottom:calc(var(--sb) + 18px); text-align:center; font-size:12px; color:var(--f3); min-height:30px; pointer-events:none}
+#foot button{pointer-events:auto; padding:6px 14px; color:var(--fg); font-size:13px}
+
+/* 기록 판 · 고르기 — 뒤는 흐리고 어둡게 남긴다 */
+body.sheet #stage{filter:blur(6px) brightness(.3)}
+body.sheet #title, body.sheet #foot{opacity:0; pointer-events:none}
+#scrim{position:fixed; inset:0; z-index:4; display:none}
+body.sheet #scrim, body.picking #scrim{display:block}
+#sheet{position:fixed; z-index:5; left:0; right:0; bottom:0; height:80%; transform:translateY(100%); transition:transform .38s var(--ez);
+  display:flex; flex-direction:column; padding:22px 24px calc(var(--sb) + 14px); background:var(--bg); touch-action:pan-y}
+body.sheet #sheet{transform:translateY(0)}
+#sheet.drag{transition:none}
+#sheet .grab{position:absolute; left:50%; top:8px; width:36px; height:4px; margin-left:-18px; border-radius:2px; background:var(--f4)}
+#sh-body{flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none}
+#sh-body::-webkit-scrollbar{display:none}
+.sh-h{font-size:12px; color:var(--f3); letter-spacing:.02em; margin:0 0 10px}
+.sh-big{font-size:28px; font-weight:300; margin-bottom:18px}
+.row{display:flex; align-items:baseline; gap:12px; padding:11px 0; font-size:15px}
+.row .l{flex:1; min-width:0; color:var(--f2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.row .r{color:var(--fg)}
+.row .act{display:none; gap:16px}
+.row.open .r{display:none}
+.row.open .act{display:flex}
+.act button, .lnk{color:var(--fg); font-size:14px}
+.act button.warn{font-weight:600}
+.lnk{padding:10px 0}
+.edit{display:flex; flex-direction:column; gap:10px; padding:4px 0 14px}
+.edit label{display:flex; align-items:center; gap:12px; font-size:13px; color:var(--f3)}
+.edit input{flex:1; min-width:0; font:inherit; font-size:16px; color:var(--fg); background:transparent; border:0; box-shadow:inset 2px 0 0 var(--f3); padding:4px 0 4px 12px; color-scheme:dark; user-select:text; -webkit-user-select:text}
+.edit input:focus{outline:none; box-shadow:inset 2px 0 0 var(--fg)}
+.edit .btns{display:flex; gap:20px; padding-left:12px}
+.edit .btns button{font-size:14px; color:var(--fg)}
+.edit .btns button + button{color:var(--f3)}
+.empty{color:var(--f3); font-size:14px; padding:8px 0}
+.sec{margin-top:26px}
+/* 수면 달력 — 칸 없이 숫자만. 오래 잔 날일수록 밝게 */
+.calh{display:flex; align-items:center; gap:2px; margin:4px 0 8px}
+.calh button{padding:6px 12px; font-size:18px; color:var(--f2)}
+.calh .ym{font-size:15px; min-width:96px; text-align:center}
+.calh .avg{margin-left:auto; font-size:12px; color:var(--f3)}
+.cal{display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); row-gap:2px; margin-bottom:18px}
+.cal .wd{font-size:11px; color:var(--f4); text-align:center; padding-bottom:4px}
+.cal button{display:flex; flex-direction:column; align-items:center; gap:1px; padding:6px 0 5px}
+.cal .d{font-size:11px; color:var(--f3)}
+.cal .v{font-size:13px; font-weight:300; min-height:19px; color:var(--f4)}
+.cal .v.l1{color:var(--fg)} .cal .v.l2{color:var(--f2)} .cal .v.l3{color:var(--f3)}
+.cal .today .d{color:var(--f2)}
+.cal .sel .d{color:var(--fg); font-weight:700}
+.cal .sel{box-shadow:inset 0 -2px 0 var(--fg)}
+#sh-foot{display:flex; gap:22px; align-items:center; padding-top:12px; font-size:14px; flex-wrap:wrap}
+#sh-foot button{color:var(--f2); padding:6px 0}
+#sh-foot button.warn{color:var(--fg); font-weight:600}
+#sh-foot .note{margin-left:auto; color:var(--f3); font-size:12px}
+
+@media (prefers-reduced-motion:reduce){
+  #track.snap, #sheet, #stage, .big, #pick{transition:none}
+}
+</style>
+</head>
+<body class="loading">
+<h1 class="vh">주머니: 쌓기 · 카운터 · 스톱워치 · 타이머 · 수면 기록</h1>
+<button id="title"></button>
+<nav id="pick" aria-label="화면 고르기"></nav>
+<main id="stage"><div id="track"></div></main>
+<div id="hold"><i></i></div>
+<div id="foot"></div>
+<div id="scrim"></div>
+<section id="sheet" aria-label="기록"><div class="grab"></div><div id="sh-body"></div><div id="sh-foot"></div></section>
+<label id="hapt" class="vh" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
+<input id="file" class="vh" type="file" accept="application/json,.json" tabindex="-1">
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const PAGES = [
+  { id:'streak', name:'쌓기',    hint:'꾹 누르면 처음부터 · 위로 쓸면 기록' },
+  { id:'count',  name:'카운터',  hint:'톡 +1 · 아래로 −1 · 꾹 0' },
+  { id:'watch',  name:'스톱워치', hint:'톡 시작 · 멈춤 · 꾹 처음으로' },
+  { id:'timer',  name:'타이머',  hint:'분을 고르고 톡 · 꾹 그만' },
+  { id:'sleep',  name:'수면',    hint:'잘 때 톡 · 깨면 톡 · 위로 기록' },
+];
+const N = PAGES.length;
+const HOLD = 900;           // 꾹: 바가 차는 시간
+const HINT_TIMES = 6;
+const PRESETS = [1, 3, 5, 10, 15, 30, 60];
+const DAY = 86400000;
+
+/* ---------- 저장: IndexedDB 한 덩이 ---------- */
+let sid = 0;
+const newId = () => Date.now().toString(36) + (sid++).toString(36);
+const fresh = () => ({
+  v:1,
+  streaks:[],                                   // [{id, name, start, runs:[{start,end}]}]
+  count:{ n:0, since:Date.now(), ev:[], resets:[] },
+  watch:{ t0:null, acc:0, runs:[] },
+  timer:{ dur:300000, end:null, left:null, runs:[] }, // end: 도는 중 끝 시각 · left: 멈춘 남은 ms
+  sleep:{ bed:null, nights:[] },
+  ui:{ page:0, hints:[0,0,0,0,0], awake:true },
+  lastExport:null,
+});
+let S = fresh();
+let db = null;
+const idb = () => new Promise((ok, no) => {
+  const r = indexedDB.open('jumeoni', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+const load = async () => {
+  try {
+    db = await idb();
+    const v = await new Promise((ok, no) => {
+      const q = db.transaction('kv').objectStore('kv').get('state');
+      q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+    });
+    if (v && valid(v)) S = merge(v);
+  } catch (e) {
+    try { const v = JSON.parse(localStorage.getItem('jumeoni') || 'null'); if (v && valid(v)) S = merge(v); } catch (_) {}
+  }
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (_) {}
+};
+const writeNow = () => {
+  const js = JSON.stringify(S);
+  if (db) { try { db.transaction('kv', 'readwrite').objectStore('kv').put(JSON.parse(js), 'state'); return; } catch (_) {} }
+  try { localStorage.setItem('jumeoni', js); } catch (_) {}
+};
+let saveT = 0;
+const save = () => { clearTimeout(saveT); saveT = setTimeout(writeNow, 60); };
+
+const isNum = x => typeof x === 'number' && isFinite(x);
+const valid = v => v && typeof v === 'object' && v.v === 1 && v.count && v.watch && v.sleep && (Array.isArray(v.streaks) || v.streak);
+const runsOf = a => (Array.isArray(a) ? a : []).filter(r => r && isNum(r.start) && isNum(r.end)).map(r => ({ start:r.start, end:r.end }));
+const cleanName = s => String(s == null ? '' : s).replace(/[\u0000-\u001f<>&"']/g, '').trim().slice(0, 20);
+// 가져온 덩이에서 아는 칸 · 숫자만 골라 담는다(낯선 값은 버림)
+const merge = v => {
+  const o = fresh();
+  const nn = x => isNum(x) ? x : null;
+  if (Array.isArray(v.streaks)) {
+    o.streaks = v.streaks.filter(s => s && typeof s === 'object').slice(0, 12).map(s => ({
+      id: cleanName(s.id) || newId(), name: cleanName(s.name) || '쌓기', start: nn(s.start), runs: runsOf(s.runs) }));
+  } else if (v.streak && (isNum(v.streak.start) || (v.streak.runs || []).length)) {
+    o.streaks = [{ id:newId(), name:'쌓기', start:nn(v.streak.start), runs:runsOf(v.streak.runs) }];   // 첫 판(하나짜리)에서 옮김
+  }
+  o.count.n = isNum(v.count.n) ? Math.round(v.count.n) : 0;
+  o.count.since = isNum(v.count.since) ? v.count.since : Date.now();
+  o.count.ev = (Array.isArray(v.count.ev) ? v.count.ev : []).filter(e => Array.isArray(e) && isNum(e[0]) && (e[1] === 1 || e[1] === -1)).map(e => [e[0], e[1]]);
+  o.count.resets = (Array.isArray(v.count.resets) ? v.count.resets : []).filter(r => r && isNum(r.since) && isNum(r.end) && isNum(r.n)).map(r => ({ since:r.since, end:r.end, n:r.n }));
+  o.watch.t0 = nn(v.watch.t0);
+  o.watch.acc = isNum(v.watch.acc) ? v.watch.acc : 0;
+  o.watch.runs = (Array.isArray(v.watch.runs) ? v.watch.runs : []).filter(r => r && isNum(r.end) && isNum(r.ms)).map(r => ({ end:r.end, ms:r.ms }));
+  if (v.timer) {
+    if (isNum(v.timer.dur) && v.timer.dur >= 1000) o.timer.dur = v.timer.dur;
+    o.timer.end = nn(v.timer.end); o.timer.left = nn(v.timer.left);
+    o.timer.runs = (Array.isArray(v.timer.runs) ? v.timer.runs : []).filter(r => r && isNum(r.end) && isNum(r.dur)).map(r => ({ end:r.end, dur:r.dur }));
+  }
+  o.sleep.bed = nn(v.sleep.bed);
+  o.sleep.nights = (Array.isArray(v.sleep.nights) ? v.sleep.nights : []).filter(r => r && isNum(r.bed) && isNum(r.wake) && r.wake > r.bed).map(r => ({ bed:r.bed, wake:r.wake }));
+  if (v.ui) {
+    // 첫 판은 화면이 넷(수면 = 3) → 다섯(수면 = 4)
+    const old = !Array.isArray(v.streaks);
+    if (isNum(v.ui.page)) o.ui.page = Math.max(0, Math.min(N - 1, (old && v.ui.page === 3) ? 4 : v.ui.page | 0));
+    if (Array.isArray(v.ui.hints)) o.ui.hints = old ? [v.ui.hints[0], v.ui.hints[1], v.ui.hints[2], 0, v.ui.hints[3]].map(x => isNum(x) ? x : 0)
+                                                    : o.ui.hints.map((_, i) => isNum(v.ui.hints[i]) ? v.ui.hints[i] : 0);
+    if (v.ui.awake === false) o.ui.awake = false;
+  }
+  o.lastExport = nn(v.lastExport);
+  return o;
+};
+
+/* ---------- 되돌리기: 바꾸기 전 덩이 하나 ---------- */
+let undoSnap = null, undoT = 0;
+const withUndo = (label, fn) => {
+  const snap = JSON.stringify(S);
+  fn(); save(); render();
+  undoSnap = snap;
+  showFoot(label);
+  clearTimeout(undoT);
+  undoT = setTimeout(() => { undoSnap = null; showFoot(); }, 4000);
+};
+const undo = () => {
+  if (!undoSnap) return;
+  const ui = S.ui; S = merge(JSON.parse(undoSnap)); S.ui = ui;
+  undoSnap = null; clearTimeout(undoT);
+  save(); render(); showFoot(); haptic();
+};
+
+/* ---------- 떨림: iOS 18 사파리는 switch 체크를 누르면 떤다 ---------- */
+// 손가락이 닿은 그 이벤트 안에서 바로 불러야 떤다(미루면 안 떰). 그래서 첫 번은 곧바로
+const haptic = (times = 1) => {
+  const tick1 = () => { try { $('hapt').click(); } catch (_) {} };
+  tick1();
+  for (let k = 1; k < times; k++) setTimeout(tick1, k * 110);
+  try { navigator.userActivation && navigator.userActivation.hasBeenActive && navigator.vibrate && navigator.vibrate(times > 1 ? [30, 60, 30] : 12); } catch (_) {}
+};
+
+/* ---------- 화면 켜 두기(Wake Lock) ---------- */
+// 쓰는 중엔 안 꺼지게. 아무것도 안 돌고 10분 손을 안 대면 놓아 준다(배터리)
+let wl = null, lastTouch = Date.now();
+const IDLE_SLEEP = 10 * 60000;
+const busy = () => !!(S.watch.t0 || S.timer.end);
+const wakeWant = () => S.ui.awake && !document.hidden && (busy() || Date.now() - lastTouch < IDLE_SLEEP);
+const wakeSync = async () => {
+  if (!('wakeLock' in navigator)) return;
+  if (wakeWant()) {
+    if (wl) return;
+    try { wl = await navigator.wakeLock.request('screen'); wl.addEventListener('release', () => { wl = null; }); } catch (_) { wl = null; }
+  } else if (wl) { try { await wl.release(); } catch (_) {} wl = null; }
+};
+
+/* ---------- 울림(타이머) ---------- */
+let ac = null, ringT = 0;
+const audioUnlock = () => {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';   // iOS 17+: 무음 스위치와 상관없이
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+  } catch (_) {}
+};
+const beep = () => {
+  if (!ac) return;
+  const t = ac.currentTime;
+  for (let k = 0; k < 3; k++) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.value = 880;
+    g.gain.setValueAtTime(0, t + k * .18); g.gain.linearRampToValueAtTime(.35, t + k * .18 + .01);
+    g.gain.setValueAtTime(.35, t + k * .18 + .1); g.gain.linearRampToValueAtTime(0, t + k * .18 + .12);
+    o.connect(g).connect(ac.destination); o.start(t + k * .18); o.stop(t + k * .18 + .14);
+  }
+};
+const ringing = () => S.timer.end && Date.now() >= S.timer.end;
+const ringSync = () => {
+  if (ringing() && !ringT) {
+    audioUnlock();
+    const once = () => { if (!ringing()) return stopRing(); if (Date.now() - S.timer.end > 120000) return stopRing(); beep(); haptic(2); };
+    once(); ringT = setInterval(once, 1200);
+    if (S.ui.page !== 3) go(3);
+  } else if (!ringing() && ringT) stopRing();
+};
+const stopRing = () => { clearInterval(ringT); ringT = 0; };
+
+/* ---------- 시간 글자 ---------- */
+const pad = n => String(n).padStart(2, '0');
+const hms = ms => { const s = Math.floor(ms / 1000); return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60); };
+const hm = ms => { const m = Math.floor(ms / 60000); return Math.floor(m / 60) + ':' + pad(m % 60); };
+const ms2 = ms => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600); return (h ? h + ':' + pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + pad(s % 60); };
+const korDur = ms => { const m = Math.floor(ms / 60000); const h = Math.floor(m / 60); return (h ? h + '시간 ' : '') + (m % 60) + '분'; };
+const watchTx = ms => {
+  const cs = Math.floor(ms / 10) % 100, s = Math.floor(ms / 1000), h = Math.floor(s / 3600);
+  return (h ? h + ':' + pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + pad(s % 60) + '.' + pad(cs);
+};
+const D = ts => new Date(ts);
+const md = ts => (D(ts).getMonth() + 1) + '/' + D(ts).getDate();
+const clock = ts => pad(D(ts).getHours()) + ':' + pad(D(ts).getMinutes());
+const dayKey = ts => { const d = D(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const toLocalInput = ts => { const d = D(ts); return dayKey(ts) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const fromLocalInput = s => { const t = new Date(s).getTime(); return isFinite(t) ? t : null; };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+
+/* ---------- 계산 ---------- */
+const best = s => Math.max(0, ...s.runs.map(r => r.end - r.start), s.start ? Date.now() - s.start : 0);
+const watchMs = () => S.watch.acc + (S.watch.t0 ? Date.now() - S.watch.t0 : 0);
+const timerLeft = () => S.timer.end ? Math.max(0, S.timer.end - Date.now()) : S.timer.left != null ? S.timer.left : S.timer.dur;
+const status = i => {
+  if (i === 0) { const s = S.streaks.find(x => x.start); return s ? Math.floor((Date.now() - s.start) / DAY) + '일' : ''; }
+  if (i === 1) return S.count.n ? String(S.count.n) : '';
+  if (i === 2) return S.watch.t0 || S.watch.acc ? watchTx(watchMs()).replace(/\.\d+$/, '') : '';
+  if (i === 3) return S.timer.end ? (ringing() ? '끝' : ms2(timerLeft())) : S.timer.left != null ? '멈춤 ' + ms2(S.timer.left) : '';
+  if (i === 4) return S.sleep.bed ? '자는 중' : '';
+};
+
+/* ---------- 그리기 ---------- */
+const track = $('track');
+track.innerHTML = PAGES.map(p => `<section class="page" data-p="${p.id}"><div class="body"></div></section>`).join('');
+const pageEls = [...track.children];
+
+const views = {
+  streak(){
+    const ss = S.streaks;
+    if (!ss.length) return `<div class="idle">톡 해서 시작</div><div class="cap">위로 쓸면 이름 붙이기 · 더 쌓기</div>`;
+    const n = ss.length;
+    const fs = n === 1 ? 'min(34vw,150px)' : n === 2 ? 'min(22vw,96px)' : n === 3 ? 'min(17vw,72px)' : 'min(12vw,52px)';
+    const gap = n <= 2 ? '42px' : n === 3 ? '30px' : '16px';
+    return `<div class="stk" style="--fs:${fs};--gap:${gap}">` + ss.map(s => {
+      if (!s.start) return `<div class="sk" data-sid="${s.id}"><div class="nm">${esc(s.name)}</div><div class="idle">톡 해서 시작</div></div>`;
+      const ms = Date.now() - s.start, days = Math.floor(ms / DAY), b = Math.floor(best(s) / DAY);
+      return `<div class="sk" data-sid="${s.id}">${n > 1 || s.name !== '쌓기' ? `<div class="nm">${esc(s.name)}</div>` : ''}
+        <div class="big num">${days}<span class="unit">일</span></div>
+        <div class="sub num">${hms(ms - days * DAY)}</div>
+        ${n === 1 && s.runs.length && b > days ? `<div class="cap num">최고 ${b}일</div>` : ''}</div>`;
+    }).join('') + '</div>';
+  },
+  count(){ return `<div class="big num${S.count.n === 0 ? ' dim' : ''}">${S.count.n}</div>`; },
+  watch(){
+    const ms = watchMs(), run = !!S.watch.t0;
+    return `<div class="big mid num${run ? '' : ms ? ' dim' : ' ghost'}">${watchTx(ms)}</div>`;
+  },
+  timer(){
+    const t = S.timer;
+    if (ringing()) return `<div class="big mid num">0:00</div><div class="cap num">+${ms2(Date.now() - t.end).replace(/^0:/, '0:')} · 톡 해서 끄기</div>`;
+    if (t.end) return `<div class="big mid num">${ms2(timerLeft())}</div><div class="cap num">${clock(t.end)}에 끝</div>`;
+    if (t.left != null) return `<div class="big mid num dim">${ms2(t.left)}</div><div class="cap">멈춤</div>`;
+    const mins = t.dur / 60000;
+    return `<div class="big mid num dim">${ms2(t.dur)}</div>
+      <div class="pre num">${PRESETS.map(m => `<button data-preset="${m}"${m === mins ? ' class="on"' : ''}>${m}</button>`).join('')}</div>`;
+  },
+  sleep(){
+    const z = S.sleep;
+    if (z.bed) return `<div class="big mid num">${hm(Date.now() - z.bed)}</div><div class="cap num">${clock(z.bed)}에 잠</div>`;
+    const last = z.nights[z.nights.length - 1];
+    if (!last) return `<div class="idle">잘 때 톡</div>`;
+    return `<div class="big mid num dim">${hm(last.wake - last.bed)}</div><div class="cap num">${md(last.wake)} · ${clock(last.bed)} – ${clock(last.wake)}</div>`;
+  },
+};
+const lastHtml = Array(N).fill('');
+const renderPage = i => {
+  const h = views[PAGES[i].id]();
+  if (h !== lastHtml[i]) { pageEls[i].firstChild.innerHTML = h; lastHtml[i] = h; if (g && g.i === i && g.holdSel) reHold(); }
+};
+// 단추를 다시 짓지 않고 밝기만 바꾼다(누르는 사이에 갈아 끼우면 톡이 사라진다)
+const renderPick = () => {
+  const box = $('pick');
+  if (!box.children.length) box.innerHTML = PAGES.map((p, i) => `<button data-i="${i}">${p.name}</button>`).join('');
+  [...box.children].forEach((b, i) => { b.classList.toggle('cur', i === S.ui.page); b.classList.toggle('live', !!status(i)); });
+};
+const render = () => {
+  for (let i = 0; i < N; i++) renderPage(i);
+  $('title').textContent = PAGES[S.ui.page].name;
+  if (document.body.classList.contains('picking')) renderPick();
+  if (document.body.classList.contains('sheet')) renderSheet();
+};
+const tick = () => {
+  if (!document.hidden && !dragging) {
+    renderPage(S.ui.page);
+    if (document.body.classList.contains('picking')) renderPick();
+    ringSync();
+  }
+  if (S.ui.page === 2 && S.watch.t0) requestAnimationFrame(tick); else setTimeout(() => requestAnimationFrame(tick), 250);
+};
+setInterval(wakeSync, 15000);
+
+/* ---------- 아래 한 줄 ---------- */
+const showFoot = undoLabel => {
+  const f = $('foot');
+  if (undoLabel) {
+    f.innerHTML = `<button id="undoBtn">${esc(undoLabel)} · 되돌리기</button>`;
+    $('undoBtn').addEventListener('click', undo);
+    return;
+  }
+  const p = S.ui.page;
+  f.textContent = S.ui.hints[p] < HINT_TIMES ? PAGES[p].hint : '';
+};
+
+/* ---------- 화면 옮기기 · 고르기 ---------- */
+let W = innerWidth;
+const place = (dx = 0, snap = false) => {
+  track.classList.toggle('snap', snap);
+  track.style.transform = `translate3d(${-S.ui.page * W + dx}px,0,0)`;
+};
+const go = i => {
+  i = Math.max(0, Math.min(N - 1, i));
+  const changed = i !== S.ui.page;
+  S.ui.page = i;
+  if (changed) { S.ui.hints[i]++; save(); }
+  place(0, true); render();
+  if (!undoSnap) showFoot();
+};
+addEventListener('resize', () => { W = innerWidth; place(); });
+let pickT = 0;
+const openPick = () => { renderPick(); document.body.classList.add('picking'); clearTimeout(pickT); pickT = setTimeout(closePick, 4000); };
+const closePick = () => { clearTimeout(pickT); document.body.classList.remove('picking'); };
+$('title').addEventListener('click', () => {
+  if (document.body.classList.contains('sheet')) return;
+  document.body.classList.contains('picking') ? closePick() : openPick();
+});
+$('pick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; closePick(); go(+b.dataset.i); });
+
+/* ---------- 손짓 ---------- */
+const streakOf = el => { const sk = el && el.closest('[data-sid]'); return sk ? S.streaks.find(s => s.id === sk.dataset.sid) : null; };
+const act = {
+  tap(i, el){
+    if (i === 0) {
+      if (!S.streaks.length) { S.streaks.push({ id:newId(), name:'쌓기', start:Date.now(), runs:[] }); save(); render(); return true; }
+      const s = streakOf(el) || (S.streaks.length === 1 ? S.streaks[0] : null);
+      if (s && !s.start) { s.start = Date.now(); save(); render(); return true; }
+      return false;
+    }
+    if (i === 1) { S.count.n++; S.count.ev.push([Date.now(), 1]); save(); render(); return true; }
+    if (i === 2) {
+      const now = Date.now(), w = S.watch;
+      if (w.t0) { w.acc += now - w.t0; w.t0 = null; } else w.t0 = now;
+      save(); render(); wakeSync(); return true;
+    }
+    if (i === 3) {
+      const t = S.timer, now = Date.now();
+      audioUnlock();
+      const pre = el && el.closest('[data-preset]');
+      if (pre && !t.end && t.left == null) { t.dur = +pre.dataset.preset * 60000; save(); render(); return true; }
+      if (ringing()) { t.runs.push({ end:t.end, dur:t.dur }); t.end = null; t.left = null; stopRing(); save(); render(); wakeSync(); return true; }
+      if (t.end) { t.left = Math.max(0, t.end - now); t.end = null; }
+      else { t.end = now + (t.left != null ? t.left : t.dur); t.left = null; }
+      save(); render(); wakeSync(); return true;
+    }
+    if (i === 4) {
+      const z = S.sleep, now = Date.now();
+      if (!z.bed) withUndo('잠', () => { z.bed = now; });
+      else if (now - z.bed < 60000) withUndo('1분이 안 돼 버림', () => { z.bed = null; });
+      else withUndo(korDur(now - z.bed) + ' 잠', () => { z.nights.push({ bed:z.bed, wake:now }); z.bed = null; });
+      return true;
+    }
+  },
+  down(i){
+    if (i === 1 && S.count.n > 0) { S.count.n--; S.count.ev.push([Date.now(), -1]); save(); render(); return true; }
+    return false;
+  },
+  // 꾹 누를 수 있으면 그 대상(흐리게 할 요소 고르개)을 돌려준다
+  holdable(i, el){
+    if (i === 0) { const s = streakOf(el) || (S.streaks.length === 1 ? S.streaks[0] : null); return s && s.start ? `[data-sid="${s.id}"]` : null; }
+    if (i === 1) return S.count.n ? '.big' : null;
+    if (i === 2) return watchMs() > 0 ? '.big' : null;
+    if (i === 3) return (S.timer.end && !ringing()) || S.timer.left != null ? '.big' : null;
+    if (i === 4) return S.sleep.bed ? '.big' : null;
+  },
+  hold(i, el){
+    const now = Date.now();
+    if (i === 0) { const s = streakOf(el) || S.streaks[0]; withUndo(s.name + ' 처음부터', () => { s.runs.push({ start:s.start, end:now }); s.start = now; }); }
+    if (i === 1) withUndo('0', () => { const c = S.count; c.resets.push({ since:c.since, end:now, n:c.n }); c.n = 0; c.since = now; });
+    if (i === 2) withUndo('처음으로', () => { const w = S.watch, ms = watchMs(); if (ms >= 1000) w.runs.push({ end:now, ms }); w.t0 = null; w.acc = 0; });
+    if (i === 3) withUndo('타이머 그만', () => { S.timer.end = null; S.timer.left = null; });
+    if (i === 4) withUndo('잠 취소', () => { S.sleep.bed = null; });
+    wakeSync();
+  },
+};
+
+let dragging = false;
+let g = null;
+const stage = $('stage');
+stage.addEventListener('contextmenu', e => e.preventDefault());
+const reHold = () => { const el = pageEls[g.i].querySelector(g.holdSel); if (el) el.classList.add('holdT'); };
+const clearHold = () => {
+  document.body.classList.remove('holding');
+  pageEls.forEach(p => p.querySelectorAll('.holdT').forEach(x => x.classList.remove('holdT')));
+  if (g) { clearTimeout(g.holdT); g.holdSel = null; }
+};
+stage.addEventListener('pointerdown', e => {
+  lastTouch = Date.now(); wakeSync();
+  if (g || document.body.classList.contains('sheet') || document.body.classList.contains('picking')) return;
+  const i = S.ui.page;
+  g = { id:e.pointerId, x:e.clientX, y:e.clientY, t:performance.now(), axis:null, i, el:e.target, fired:false, holdT:0, holdSel:null };
+  try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  const sel = act.holdable(i, e.target);
+  if (sel) {
+    // 잠깐(0.18초) 지나야 바가 나온다 — 톡과 섞이지 않게. 바가 다 차면 떨리며 바로 처음으로
+    g.holdT = setTimeout(() => {
+      if (!g || g.axis) return;
+      g.holdSel = sel; reHold();
+      document.body.style.setProperty('--hold', HOLD + 'ms');
+      document.body.classList.add('holding');
+      g.holdT = setTimeout(() => {
+        if (!g || g.axis) return;
+        g.fired = true; clearHold();
+        act.hold(i, g.el);
+      }, HOLD);
+    }, 180);
+  }
+});
+stage.addEventListener('pointermove', e => {
+  if (!g || e.pointerId !== g.id || g.fired) return;
+  const dx = e.clientX - g.x, dy = e.clientY - g.y;
+  if (!g.axis && Math.hypot(dx, dy) > 10) { g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; clearHold(); }
+  if (g.axis === 'x') {
+    dragging = true;
+    const edge = (g.i === 0 && dx > 0) || (g.i === N - 1 && dx < 0);
+    place(edge ? dx * .3 : dx);
+  }
+});
+const endG = e => {
+  if (!g || e.pointerId !== g.id) return;
+  const dx = e.clientX - g.x, dy = e.clientY - g.y, dt = performance.now() - g.t, i = g.i;
+  const fired = g.fired, wasHolding = !!g.holdSel;
+  clearHold();
+  if (e.type === 'pointercancel') { g = null; dragging = false; place(0, true); return; }
+  if (fired) haptic();   // 꾹은 이미 했다. 떨림은 손을 뗄 때(아이폰은 손짓 안에서만 떨어 준다)
+  else if (wasHolding) { /* 다 차기 전에 뗌 = 아무것도 안 함 */ }
+  else if (g.axis === 'x') {
+    const v = dx / dt;
+    if (dx < -W * .2 || v < -.45) go(i + 1);
+    else if (dx > W * .2 || v > .45) go(i - 1);
+    else place(0, true);
+  } else if (g.axis === 'y') {
+    if (dy < -50) openSheet();
+    else if (dy > 50 && act.down(i)) haptic();
+  } else if (dt < 500) {
+    if (act.tap(i, g.el)) { haptic(); if (S.ui.hints[i] < HINT_TIMES) { S.ui.hints[i]++; save(); if (!undoSnap) showFoot(); } }
+  }
+  g = null; dragging = false;
+};
+stage.addEventListener('pointerup', endG);
+stage.addEventListener('pointercancel', endG);
+addEventListener('pointerdown', () => { lastTouch = Date.now(); }, true);
+
+// PC 시험용 글쇠
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (document.body.classList.contains('sheet')) { if (e.key === 'Escape' || e.key === 'ArrowDown') closeSheet(); return; }
+  if (document.body.classList.contains('picking')) { if (e.key === 'Escape') closePick(); }
+  if (/^[1-5]$/.test(e.key)) { closePick(); go(+e.key - 1); }
+  else if (e.key === 'ArrowRight') go(S.ui.page + 1);
+  else if (e.key === 'ArrowLeft') go(S.ui.page - 1);
+  else if (e.key === 'ArrowUp') openSheet();
+  else if (e.key === 'ArrowDown') act.down(S.ui.page);
+  else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); act.tap(S.ui.page, null); }
+  else if (e.key === 'Backspace' && act.holdable(S.ui.page, null)) act.hold(S.ui.page, null);
+});
+
+/* ---------- 기록 판 ---------- */
+const sheet = $('sheet'), shBody = $('sh-body'), shFoot = $('sh-foot');
+let editing = null, openRow = null, importArmed = null, delArmed = null;
+let calYM = [0, 0], selDay = '';   // 수면 달력: 보는 달 · 고른 날
+const openSheet = () => { const nw = new Date(); calYM = [nw.getFullYear(), nw.getMonth()]; selDay = dayKey(Date.now()); closePick(); editing = null; openRow = null; importArmed = null; delArmed = null; document.body.classList.add('sheet'); renderSheet(); shBody.scrollTop = 0; };
+const closeSheet = () => { document.body.classList.remove('sheet'); sheet.style.transform = ''; showFoot(); };
+$('scrim').addEventListener('click', () => { closeSheet(); closePick(); });
+
+const rowHtml = (key, l, r, acts) => `<div class="row${openRow === key ? ' open' : ''}" data-row="${key}"><span class="l num">${l}</span><span class="r num">${r}</span><span class="act">${acts}</span></div>`;
+const dtEdit = fields => `<div class="edit">${fields.map(f => `<label>${f.label}<input type="datetime-local" data-f="${f.key}" value="${toLocalInput(f.ts)}"></label>`).join('')}<div class="btns"><button data-do="saveEdit">고치기</button><button data-do="cancelEdit">그만</button></div></div>`;
+const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+const isEd = (kind, sid, idx) => editing && editing.kind === kind && editing.sid === sid && editing.idx === idx;
+
+const sheets = {
+  streak(){
+    let h = '';
+    S.streaks.forEach((s, si) => {
+      h += `<div class="${si ? 'sec' : ''}"><div class="sh-h">${esc(s.name)} · 최고 ${Math.floor(best(s) / DAY)}일</div>`;
+      if (isEd('name', s.id)) h += `<div class="edit"><label>이름<input type="text" maxlength="20" data-f="name" value="${esc(s.name)}"></label><div class="btns"><button data-do="saveEdit">고치기</button><button data-do="cancelEdit">그만</button></div></div>`;
+      else if (isEd('start', s.id)) h += dtEdit([{ label:'시작', key:'a', ts:s.start }]);
+      else h += rowHtml('s' + s.id, s.start ? `${md(s.start)} ${clock(s.start)} 시작` : '시작 전', s.start ? Math.floor((Date.now() - s.start) / DAY) + '일' : '',
+        `<button data-do="edit" data-k="name" data-s="${s.id}">이름</button>${s.start ? `<button data-do="edit" data-k="start" data-s="${s.id}">시작 시각</button>` : ''}<button class="warn" data-do="delStreak" data-s="${s.id}">지우기</button>`);
+      s.runs.map((r, i) => ({ r, i })).reverse().slice(0, 30).forEach(({ r, i }) => {
+        h += isEd('run', s.id, i) ? dtEdit([{ label:'시작', key:'a', ts:r.start }, { label:'끊김', key:'b', ts:r.end }])
+          : rowHtml('r' + s.id + i, `${md(r.start)} – ${md(r.end)}`, Math.floor((r.end - r.start) / DAY) + '일 ' + hm((r.end - r.start) % DAY),
+            `<button data-do="edit" data-k="run" data-s="${s.id}" data-i="${i}">고치기</button><button class="warn" data-do="del" data-k="run" data-s="${s.id}" data-i="${i}">지우기</button>`);
+      });
+      h += '</div>';
+    });
+    if (!S.streaks.length) h += `<div class="empty">아직 없음</div>`;
+    if (S.streaks.length < 6) h += `<div class="sec"><button class="lnk" data-do="addStreak">하나 더 쌓기</button></div>`;
+    return h;
+  },
+  count(){
+    const c = S.count, byDay = new Map();
+    for (const [t, d] of c.ev) byDay.set(dayKey(t), (byDay.get(dayKey(t)) || 0) + d);
+    let h = `<div class="sh-h">오늘</div><div class="sh-big num">${byDay.get(dayKey(Date.now())) || 0}</div><div class="sh-h">날마다</div>`;
+    const days = [...byDay.entries()].sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 60);
+    h += days.length ? days.map(([k, n]) => rowHtml('', (+k.slice(5, 7)) + '/' + (+k.slice(8)), n, '')).join('') : `<div class="empty">아직 없음</div>`;
+    if (c.resets.length) h += `<div class="sec"><div class="sh-h">0으로 한 때</div>` + c.resets.slice().reverse().slice(0, 30).map(r => rowHtml('', `${md(r.since)} – ${md(r.end)}`, r.n, '')).join('') + '</div>';
+    return h;
+  },
+  watch(){
+    const runs = S.watch.runs.map((r, i) => ({ r, i })).reverse();
+    return `<div class="sh-h">지난 재기</div>` + (runs.length ? runs.map(({ r, i }) => rowHtml('w' + i, `${md(r.end)} ${clock(r.end)}`, watchTx(r.ms),
+        `<button class="warn" data-do="del" data-k="watch" data-i="${i}">지우기</button>`)).join('')
+      : `<div class="empty">꾹 눌러 처음으로 돌리면 여기 남아요</div>`);
+  },
+  timer(){
+    const t = S.timer, m = Math.floor(t.dur / 60000), s = Math.round(t.dur / 1000) % 60;
+    let h = `<div class="sh-h">직접 맞추기</div><div class="edit"><label>분<input type="number" inputmode="numeric" min="0" max="600" data-f="m" value="${m}"></label><label>초<input type="number" inputmode="numeric" min="0" max="59" data-f="s" value="${s}"></label><div class="btns"><button data-do="setDur">맞추기</button></div></div>`;
+    h += `<div class="cap" style="margin:0 0 22px">울림은 이 앱이 열려 있을 때만 나요. 화면 켜 두기가 켜져 있으면 끝날 때까지 안 꺼져요.</div>`;
+    const runs = t.runs.slice().reverse().slice(0, 30);
+    h += `<div class="sh-h">끝난 타이머</div>` + (runs.length ? runs.map(r => rowHtml('', `${md(r.end)} ${clock(r.end)}`, ms2(r.dur), '')).join('') : `<div class="empty">아직 없음</div>`);
+    return h;
+  },
+  sleep(){
+    const z = S.sleep; let h = '';
+    if (z.bed) {
+      h += `<div class="sh-h">자는 중</div>` + (isEd('bed') ? dtEdit([{ label:'잔 시각', key:'a', ts:z.bed }])
+        : rowHtml('bed', `${clock(z.bed)}에 잠`, hm(Date.now() - z.bed), `<button data-do="edit" data-k="bed">잔 시각 고치기</button>`)) + '<div class="sec"></div>';
+    }
+    const recent = z.nights.filter(n => n.wake > Date.now() - 7 * DAY);
+    h += `<div class="sh-h">7일 평균</div><div class="sh-big num">${recent.length ? korDur(avg(recent.map(n => n.wake - n.bed))) : '–'}</div>`;
+    // 깬 날에 붙인다(낮잠까지 더함)
+    const byDay = new Map();
+    z.nights.forEach((n, i) => { const k = dayKey(n.wake); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(i); });
+    const tot = k => (byDay.get(k) || []).reduce((a, i) => a + z.nights[i].wake - z.nights[i].bed, 0);
+    const [y, m] = calYM, first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate();
+    const inMonth = [...byDay.keys()].filter(k => k.startsWith(y + '-' + pad(m + 1)));
+    h += `<div class="calh"><button data-do="calPrev" aria-label="지난달">‹</button><span class="ym num">${y}년 ${m + 1}월</span><button data-do="calNext" aria-label="다음 달">›</button>`
+      + `<span class="avg num">${inMonth.length ? '평균 ' + korDur(avg(inMonth.map(tot))) : ''}</span></div>`;
+    h += '<div class="cal num">' + ['일','월','화','수','목','금','토'].map(w => `<span class="wd">${w}</span>`).join('');
+    for (let k = 0; k < first.getDay(); k++) h += '<span></span>';
+    const today = dayKey(Date.now());
+    for (let d = 1; d <= days; d++) {
+      const key = y + '-' + pad(m + 1) + '-' + pad(d), t = tot(key);
+      const lv = !t ? '' : t >= 7 * 3600e3 ? ' l1' : t >= 5 * 3600e3 ? ' l2' : ' l3';
+      h += `<button data-do="day" data-day="${key}" class="${key === today ? 'today' : ''}${key === selDay ? ' sel' : ''}"><span class="d">${d}</span><span class="v${lv}">${t ? hm(t) : ''}</span></button>`;
+    }
+    h += '</div>';
+    // 고른 날의 기록
+    const sel = selDay, idx = byDay.get(sel) || [];
+    h += `<div class="sh-h">${+sel.slice(5, 7)}/${+sel.slice(8)}${idx.length > 1 ? ' · 합 ' + hm(tot(sel)) : ''}</div>`;
+    h += idx.length ? idx.map(i => { const n = z.nights[i]; return isEd('night', undefined, i) ? dtEdit([{ label:'잠', key:'a', ts:n.bed }, { label:'깸', key:'b', ts:n.wake }])
+        : rowHtml('n' + i, `${clock(n.bed)} – ${clock(n.wake)}`, hm(n.wake - n.bed),
+          `<button data-do="edit" data-k="night" data-i="${i}">고치기</button><button class="warn" data-do="del" data-k="night" data-i="${i}">지우기</button>`); }).join('')
+      : `<div class="empty">기록 없음</div>`;
+    if (sel <= today) h += `<button class="lnk" data-do="addNight">이 날 잠 넣기</button>`;
+    return h;
+  },
+};
+const renderSheet = () => {
+  const st = shBody.scrollTop;
+  if (!editing || !shBody.querySelector('.edit input:focus')) {
+    shBody.innerHTML = `<div class="sh-h" style="color:var(--f2)">${PAGES[S.ui.page].name}</div>` + sheets[PAGES[S.ui.page].id]();
+    shBody.scrollTop = st;
+  }
+  const stale = !S.lastExport || Date.now() - S.lastExport > 14 * DAY;
+  const any = S.streaks.length || S.count.ev.length || S.watch.runs.length || S.timer.runs.length || S.sleep.nights.length;
+  shFoot.innerHTML = `<button data-do="awake">화면 켜 두기 ${S.ui.awake ? '켬' : '끔'}</button><button data-do="export">내보내기</button><button data-do="import"${importArmed ? ' class="warn"' : ''}>${importArmed ? '한 번 더: 지금 기록을 덮음' : '가져오기'}</button>`
+    + (any && stale ? `<span class="note">${S.lastExport ? Math.floor((Date.now() - S.lastExport) / DAY) + '일째 안 내보냄' : '아직 안 내보냄'}</span>` : '');
+};
+const findStreak = id => S.streaks.find(s => s.id === id);
+shBody.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-do]');
+  if (btn) {
+    const d = btn.dataset.do, k = btn.dataset.k, i = btn.dataset.i != null ? +btn.dataset.i : undefined, sId = btn.dataset.s;
+    if (d === 'edit') { editing = { kind:k, sid:sId, idx:i }; openRow = null; renderSheet(); const inp = shBody.querySelector('.edit input'); if (inp && k === 'name') inp.focus(); }
+    else if (d === 'cancelEdit') { if (editing && editing.fresh) { S.sleep.nights.splice(editing.idx, 1); save(); render(); } editing = null; renderSheet(); }   // 막 넣은 잠을 그만두면 지운다
+    else if (d === 'saveEdit') {
+      const box = btn.closest('.edit'), now = Date.now(), ed = editing;
+      const fail = () => { box.querySelector('.btns button').textContent = '맞지 않아요'; };
+      if (ed.kind === 'name') { const nm = cleanName(box.querySelector('[data-f=name]').value); if (!nm) return fail(); findStreak(ed.sid).name = nm; }
+      else {
+        const a = fromLocalInput(box.querySelector('[data-f=a]').value);
+        const bIn = box.querySelector('[data-f=b]'), b = bIn ? fromLocalInput(bIn.value) : null;
+        if (a === null || a > now || (bIn && (b === null || b <= a || b > now))) return fail();
+        if (ed.kind === 'start') findStreak(ed.sid).start = a;
+        if (ed.kind === 'bed') S.sleep.bed = a;
+        if (ed.kind === 'run') { const s = findStreak(ed.sid); Object.assign(s.runs[ed.idx], { start:a, end:b }); s.runs.sort((x, y) => x.start - y.start); }
+        if (ed.kind === 'night') { Object.assign(S.sleep.nights[ed.idx], { bed:a, wake:b }); S.sleep.nights.sort((x, y) => x.bed - y.bed); }
+      }
+      editing = null; save(); render(); renderSheet();
+    }
+    else if (d === 'del' || d === 'delStreak') {
+      const key = d + k + sId + i;
+      if (delArmed !== key) { delArmed = key; btn.textContent = '한 번 더'; return; }
+      if (d === 'delStreak') S.streaks = S.streaks.filter(s => s.id !== sId);
+      else (k === 'run' ? findStreak(sId).runs : k === 'night' ? S.sleep.nights : S.watch.runs).splice(i, 1);
+      delArmed = null; openRow = null; save(); render(); renderSheet();
+    }
+    else if (d === 'addStreak') {
+      const s = { id:newId(), name:'쌓기 ' + (S.streaks.length + 1), start:Date.now(), runs:[] };
+      S.streaks.push(s); editing = { kind:'name', sid:s.id }; save(); render(); renderSheet();
+      const inp = shBody.querySelector('[data-f=name]'); if (inp) { inp.focus(); inp.select(); }
+    }
+    else if (d === 'calPrev' || d === 'calNext') {
+      let [y, m] = calYM; m += d === 'calPrev' ? -1 : 1;
+      if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }
+      calYM = [y, m]; editing = null; renderSheet();
+    }
+    else if (d === 'day') { selDay = btn.dataset.day; editing = null; openRow = null; delArmed = null; renderSheet(); }
+    else if (d === 'addNight') {
+      // 전날 23:00 – 그날 07:00 으로 넣고 바로 고치기를 연다(앞날은 막음)
+      const [yy, mm, dd] = selDay.split('-').map(Number);
+      let wake = new Date(yy, mm - 1, dd, 7, 0).getTime(); const now = Date.now();
+      if (wake > now) wake = now - 60000;
+      const bed = Math.min(new Date(yy, mm - 1, dd - 1, 23, 0).getTime(), wake - 3600e3);
+      S.sleep.nights.push({ bed, wake }); S.sleep.nights.sort((a, b) => a.bed - b.bed);
+      editing = { kind:'night', idx:S.sleep.nights.findIndex(n => n.bed === bed && n.wake === wake), fresh:true };
+      save(); render(); renderSheet();
+    }
+    else if (d === 'setDur') {
+      const box = btn.closest('.edit'), m = +box.querySelector('[data-f=m]').value || 0, s = +box.querySelector('[data-f=s]').value || 0;
+      const dur = Math.round(m) * 60000 + Math.round(s) * 1000;
+      if (dur < 1000 || dur > 600 * 60000) { btn.textContent = '맞지 않아요'; return; }
+      S.timer.dur = dur; S.timer.left = null; save(); render(); closeSheet();
+    }
+    return;
+  }
+  const row = e.target.closest('.row[data-row]');
+  if (row && row.dataset.row && row.querySelector('.act button')) {
+    openRow = openRow === row.dataset.row ? null : row.dataset.row; delArmed = null; renderSheet();
+  }
+});
+shFoot.addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-do]'); if (!btn) return;
+  const d = btn.dataset.do;
+  if (d === 'awake') { S.ui.awake = !S.ui.awake; save(); wakeSync(); renderSheet(); }
+  else if (d === 'export') {
+    const name = '주머니-' + dayKey(Date.now()) + '.json';
+    const file = new File([JSON.stringify({ ...S, ui:undefined }, null, 1)], name, { type:'application/json' });
+    let done = false;
+    try { if (navigator.canShare && navigator.canShare({ files:[file] })) { await navigator.share({ files:[file] }); done = true; } }
+    catch (err) { if (err && err.name === 'AbortError') return; }
+    if (!done) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+    S.lastExport = Date.now(); save(); renderSheet();
+  } else if (d === 'import') {
+    if (!importArmed) { importArmed = true; renderSheet(); return; }
+    importArmed = null; renderSheet(); $('file').click();
+  }
+});
+$('file').addEventListener('change', async () => {
+  const f = $('file').files[0]; $('file').value = ''; if (!f) return;
+  try {
+    const v = JSON.parse(await f.text());
+    if (!valid(v)) throw 0;
+    const ui = S.ui; S = merge(v); S.ui = ui; save(); render(); renderSheet();
+    shFoot.insertAdjacentHTML('beforeend', '<span class="note">가져왔어요</span>');
+  } catch (_) { shFoot.insertAdjacentHTML('beforeend', '<span class="note">주머니 파일이 아니에요</span>'); }
+});
+// 판 위쪽에서 아래로 끌면 닫힘
+let sd = null;
+sheet.addEventListener('pointerdown', e => { if (e.target.closest('button,input')) return; sd = { y:e.clientY, top:shBody.scrollTop <= 0, id:e.pointerId }; });
+sheet.addEventListener('pointermove', e => {
+  if (!sd || e.pointerId !== sd.id || !sd.top) return;
+  const dy = e.clientY - sd.y;
+  if (dy > 0) { sheet.classList.add('drag'); sheet.style.transform = `translateY(${dy}px)`; }
+});
+const sheetUp = e => {
+  if (!sd || e.pointerId !== sd.id) return;
+  const dy = e.clientY - sd.y; sheet.classList.remove('drag');
+  if (sd.top && dy > 90) closeSheet(); else sheet.style.transform = '';
+  sd = null;
+};
+sheet.addEventListener('pointerup', sheetUp);
+sheet.addEventListener('pointercancel', sheetUp);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { clearTimeout(saveT); writeNow(); stopRing(); }
+  else { lastTouch = Date.now(); render(); }
+  wakeSync();
+});
+
+/* ---------- 시작 ---------- */
+load().then(() => {
+  W = innerWidth; place(); render(); showFoot();
+  document.body.classList.remove('loading');
+  requestAnimationFrame(tick);
+  wakeSync();
+});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
